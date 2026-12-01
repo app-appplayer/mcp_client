@@ -1968,7 +1968,13 @@ class Client {
         if (mode != 'url' && mode != 'form') {
           return (McpProtocol.errorInvalidParams, 'Unknown elicitation mode: $mode');
         }
-        final problem = elicitationRequestProblem(params);
+        // 2026-07-28 removed `elicitationId` from URL-mode requests (spec
+        // changelog, 2026-07-28 item 11). The shared rule requires it, as
+        // 2025-11-25 does, so a stateless request is checked as if it had one.
+        final problem = elicitationRequestProblem(
+            _statelessMode && mode == 'url' && params['elicitationId'] == null
+                ? {...params, 'elicitationId': 'unused'}
+                : params);
         if (problem != null) return (McpProtocol.errorInvalidParams, problem);
     }
     return null;
@@ -1976,10 +1982,12 @@ class Client {
 
   /// Checks this client's own answer to an elicitation: accepted form
   /// content must match the requested schema (clients should validate
-  /// responses). URL-mode ids are remembered for completion notices.
+  /// responses). URL-mode ids are remembered for completion notices
+  /// (2025-11-25; a 2026-07-28 request has no id and no completion notice).
   String? _elicitationAnswerProblem(Map<String, dynamic> params, Map<String, dynamic> result) {
     if ((params['mode'] ?? 'form') == 'url') {
-      if (result['action'] == 'accept') _pendingUrlElicitations.add(params['elicitationId'] as String);
+      final id = params['elicitationId'];
+      if (result['action'] == 'accept' && id is String) _pendingUrlElicitations.add(id);
       return null;
     }
     if (result['action'] != 'accept') return null;

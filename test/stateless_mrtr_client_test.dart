@@ -117,6 +117,72 @@ void main() {
       client.disconnect();
     });
 
+    test('URL-mode elicitation without elicitationId is answered on 2026-07-28',
+        () async {
+      // 2026-07-28 removed `elicitationId` from URL-mode elicitation requests
+      // (spec changelog item 11; schema/2026-07-28 ElicitRequestURLParams has
+      // mode, message and url only). The client must not refuse such a request.
+      final transport = _ScriptedTransport((out) {
+        if (out['method'] != 'tools/call') return const [];
+        final id = out['id'];
+        final params = out['params'] as Map;
+        if (params['inputResponses'] == null) {
+          return [
+            {
+              'jsonrpc': '2.0',
+              'id': id,
+              'result': {
+                'resultType': 'input_required',
+                'inputRequests': {
+                  'consent': {
+                    'method': 'elicitation/create',
+                    'params': {
+                      'mode': 'url',
+                      'message': 'Please confirm',
+                      'url': 'https://example.com/confirm',
+                    },
+                  },
+                },
+                'requestState': 'blob-url',
+              },
+            },
+          ];
+        }
+        expect(params['requestState'], 'blob-url');
+        expect((params['inputResponses'] as Map)['consent'], {'action': 'accept'});
+        return [
+          {
+            'jsonrpc': '2.0',
+            'id': id,
+            'result': {
+              'resultType': 'complete',
+              'content': [
+                {'type': 'text', 'text': 'done'},
+              ],
+            },
+          },
+        ];
+      });
+
+      final client = Client(
+          name: 'c',
+          version: '1.0.0',
+          capabilities: const ClientCapabilities(elicitationUrl: true));
+      await client.connect(transport, era: ProtocolEra.modern);
+      final seen = <ElicitRequestParams>[];
+      client.onElicitationRequestTyped((request) async {
+        seen.add(request);
+        return ElicitResult(action: ElicitResultAction.accept);
+      });
+
+      final result = await client.callTool('confirm', {});
+      expect(seen, hasLength(1));
+      expect(seen.single, isA<ElicitRequestURLParams>());
+      expect((seen.single as ElicitRequestURLParams).url, 'https://example.com/confirm');
+      expect((result.content.first as TextContent).text, 'done');
+      client.disconnect();
+    });
+
     test('absent resultType is treated as complete (backward compatible)',
         () async {
       final transport = _ScriptedTransport((out) {
